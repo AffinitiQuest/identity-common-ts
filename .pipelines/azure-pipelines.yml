@@ -1,0 +1,94 @@
+# CI pipeline for @aq/owf-cose
+#
+# Publishes this fork's @owf/cose to the AffinitiQuest feed (affinitiquest-dev) as @aq/owf-cose.
+#
+# The fork adds ML-DSA (RFC 9964) to @owf/cose. @owf/mdoc needs no change, so only cose is published.
+# It is renamed to @aq/owf-cose, so that it does not mix with the public @owf/cose, which the feed proxies
+# from npmjs. A consumer maps it in with an npm override:
+#
+#   "overrides": { "@owf/cose": "npm:@aq/owf-cose@<version>" }
+#
+# The rename is done on the packed package only, so the source keeps the upstream name.
+variables:
+  # The next version of upstream @owf/cose: bump it when this branch takes in a new upstream release
+  baseVersion: 0.9.1
+  build: $[counter(variables['baseVersion'], 1)]
+  semVersion: $(baseVersion)-aq.$(build)
+  # Node.js is pinned to 24 here, instead of the node_version_spec of the AffinitiQuest variable group that the
+  # other pipelines use, because:
+  # - this is a pnpm monorepo, and `corepack enable` (below) is what installs the exact pnpm of packageManager in
+  #   package.json. Node.js 24 is the last major that bundles corepack: from Node.js 25 it is no longer shipped,
+  #   so this pipeline would break if the variable group moved to a newer Node.js.
+  # - upstream builds and publishes these packages with Node.js 24 (.github/workflows/release.yml and ci.yml), so
+  #   the published @aq/owf-cose is built the way upstream builds @owf/cose.
+  # It is named nodeVersion, not node_version_spec, so that it can't be confused with, or silently override, the
+  # variable group's value if the group is ever linked to this pipeline.
+  nodeVersion: 24.x
+  # The dist-tag, as `npm publish --tag $(tag)` in the other AffinitiQuest pipelines. npm needs one for a prerelease version.
+  tag: latest
+
+name: $(baseVersion)-aq.$(build)
+
+trigger:
+  branches:
+    include:
+      - aq-release
+
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - task: UseNode@1
+    inputs:
+      version: $(nodeVersion)
+    displayName: 'Install Node.js'
+
+  # corepack comes with Node.js 24 and installs the pnpm of packageManager; see nodeVersion for why Node.js is pinned
+  - script: |
+      set -euo pipefail
+      corepack enable
+      pnpm install --frozen-lockfile
+    displayName: 'pnpm install'
+
+  # Type check and unit tests gate the publish, as upstream CI runs them: a failure fails the step, which skips the
+  # publish below
+  - script: |
+      set -euo pipefail
+      pnpm types:check
+      pnpm test --run --reporter=default --reporter=junit --outputFile.junit=.test_results/test-results.xml
+    displayName: 'Type check and unit tests'
+
+  # Publish results even when tests fail, so the failures show in the Tests tab
+  - task: PublishTestResults@2
+    displayName: 'Publish Test Results'
+    condition: succeededOrFailed()
+    inputs:
+      testResultsFormat: 'JUnit'
+      testResultsFiles: '$(Build.SourcesDirectory)/.test_results/test-results.xml'
+      failTaskOnFailedTests: true
+      failTaskOnMissingResultsFile: true
+
+  # pnpm pack replaces the workspace: and catalog: versions of package.json with real ones; npm publish
+  # of the source package.json would not
+  - script: |
+      set -euo pipefail
+      pnpm --filter '@owf/cose...' build
+      pnpm --filter @owf/cose pack --pack-destination "$(Build.ArtifactStagingDirectory)"
+      cd "$(Build.ArtifactStagingDirectory)"
+      tar -xzf owf-cose-*.tgz
+      cd package
+      npm pkg set name=@aq/owf-cose version=$(semVersion)
+      npm pkg delete publishConfig
+      cp "$(Build.SourcesDirectory)/.pipelines/affinitiquest-feed.npmrc" .npmrc
+      cat package.json
+    displayName: 'Build and pack @aq/owf-cose $(semVersion)'
+
+  - task: npmAuthenticate@0
+    inputs:
+      workingFile: $(Build.ArtifactStagingDirectory)/package/.npmrc
+
+  - script: npm publish --tag $(tag)
+    workingDirectory: $(Build.ArtifactStagingDirectory)/package
+    displayName: 'Publish @aq/owf-cose $(semVersion)'
