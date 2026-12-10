@@ -32,6 +32,7 @@ export class CoseInvalidValueForKtyError extends CoseError {}
 export class CoseInvalidKtyForRawError extends CoseError {}
 export class CoseXNotDefinedError extends CoseError {}
 export class CoseYNotDefinedError extends CoseError {}
+export class CosePubNotDefinedError extends CoseError {}
 export class CoseEphemeralMacKeyIsRequiredError extends CoseError {}
 export class CoseCertificateNotFoundError extends CoseError {}
 

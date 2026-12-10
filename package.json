@@ -36,6 +36,7 @@
     "@fast-check/vitest": "^0.6.1",
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
+    "@noble/post-quantum": "catalog:",
     "@openid4vc/openid4vp": "workspace:*",
     "@owf/cose": "workspace:*",
     "@owf/crypto": "workspace:*",

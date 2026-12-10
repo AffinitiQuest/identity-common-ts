@@ -65,13 +65,33 @@ const signatureAlgorithmKeys = new Map<SignatureAlgorithm, { keyType: KeyType.Ec
 
 const keyTypeNames = { [KeyType.Ec]: 'EC2', [KeyType.Okp]: 'OKP' }
 
+/** The ML-DSA algorithms of RFC 9964 § 8.1.1, used with AKP keys. */
+const akpSignatureAlgorithms = [
+  SignatureAlgorithm['ML-DSA-44'],
+  SignatureAlgorithm['ML-DSA-65'],
+  SignatureAlgorithm['ML-DSA-87'],
+]
+
 /**
  * Rejects a key the algorithm is not defined for, rather than leaving it to the context, which may
- * pick the curve from the key alone. Only the key type and curve are compared: a key is valid for
- * every algorithm that accepts them, whatever its own `alg`.
+ * pick the curve from the key alone. For ECDSA and EdDSA only the key type and curve are compared:
+ * a key is valid for every algorithm that accepts them, whatever its own `alg`. An AKP key has no
+ * curve, and its required `alg` names its one parameter set (RFC 9964 § 3), so it must be the
+ * algorithm used: an ML-DSA-44 key is not an ML-DSA-65 key, and an AKP key is never an EC or OKP key.
  */
 const assertKeyMatchesAlgorithm = (key: CoseKey, algorithm?: SignatureAlgorithm) => {
   if (algorithm === undefined) return
+
+  const isAkpAlgorithm = akpSignatureAlgorithms.includes(algorithm)
+  if (isAkpAlgorithm || key.keyType === KeyType.Akp) {
+    if (!isAkpAlgorithm || key.keyType !== KeyType.Akp || key.algorithm !== algorithm) {
+      throw new CoseInvalidAlgorithmError(
+        `Algorithm ${SignatureAlgorithm[algorithm] ?? algorithm} requires an AKP key with alg ${SignatureAlgorithm[algorithm] ?? algorithm}, but the key is ${key.keyType === KeyType.Akp ? `an AKP key with alg ${SignatureAlgorithm[key.algorithm as SignatureAlgorithm] ?? key.algorithm}` : `of key type ${key.keyType}`}`
+      )
+    }
+    return
+  }
+
   const requirement = signatureAlgorithmKeys.get(algorithm)
   if (!requirement) return
 

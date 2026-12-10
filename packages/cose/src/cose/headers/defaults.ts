@@ -36,6 +36,12 @@ export enum SignatureAlgorithm {
   Ed25519 = -19,
   /** RFC 9864 § 2.2: EdDSA using the Ed448 parameter set. */
   Ed448 = -53,
+  /** RFC 9964 § 8.1.1: ML-DSA-44 (FIPS 204), with an AKP key. */
+  'ML-DSA-44' = -48,
+  /** RFC 9964 § 8.1.1: ML-DSA-65 (FIPS 204), with an AKP key. */
+  'ML-DSA-65' = -49,
+  /** RFC 9964 § 8.1.1: ML-DSA-87 (FIPS 204), with an AKP key. */
+  'ML-DSA-87' = -50,
   PS256 = -37,
   PS384 = -38,
   PS512 = -39,

@@ -6,6 +6,7 @@ import { zUint8Array } from '../../utils/zod'
 import {
   CoseInvalidKtyForRawError,
   CoseInvalidValueForKtyError,
+  CosePubNotDefinedError,
   CoseXNotDefinedError,
   CoseYNotDefinedError,
 } from '../error'
@@ -22,8 +23,10 @@ export enum CoseKeyParameter {
   KeyOps = 4,
   BaseIv = 5,
 
-  // EC Key or Oct with K
+  // EC Key or Oct with K, or the `pub` of an AKP key (RFC 9964 § 8.1.3)
   CurveOrK = -1,
+  // EC or OKP x, or the `priv` of an AKP key (RFC 9964 § 8.1.3). For ML-DSA, `priv` is the 32 byte
+  // seed, not the expanded private key (RFC 9964 § 4)
   X = -2,
   Y = -3,
   D = -4,
@@ -78,6 +81,17 @@ export type CoseKeyOptions = {
   d?: Uint8Array
 
   k?: Uint8Array
+
+  /** The public key of an AKP key (RFC 9964 § 8.1.3), e.g. an encoded ML-DSA public key. */
+  pub?: Uint8Array
+  /**
+   * The private key of an AKP key (RFC 9964 § 8.1.3).
+   *
+   * For ML-DSA this is the 32 byte seed ξ that ML-DSA.KeyGen of FIPS 204 expands into the key pair,
+   * not the expanded private key (sk) of FIPS 204: RFC 9964 § 4 requires the seed, and defines no
+   * means of using the expanded form. Pass the seed, e.g. the `priv` of an ML-DSA JWK.
+   */
+  priv?: Uint8Array
 }
 
 export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecodedStructure> {
@@ -116,6 +130,9 @@ export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecod
   }
 
   public get x() {
+    // Label -2 of an AKP key is its `priv` (for ML-DSA the seed), not a coordinate: returning it here
+    // would put the private key in the `x` of the JWK
+    if (this.keyType === KeyType.Akp) return undefined
     return this.structure.get(CoseKeyParameter.X)
   }
 
@@ -130,6 +147,26 @@ export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecod
   public get k() {
     if (this.keyType === KeyType.Oct) {
       return this.structure.get(CoseKeyParameter.CurveOrK) as Uint8Array | undefined
+    }
+    return undefined
+  }
+
+  public get pub() {
+    if (this.keyType === KeyType.Akp) {
+      return this.structure.get(CoseKeyParameter.CurveOrK) as Uint8Array | undefined
+    }
+    return undefined
+  }
+
+  /**
+   * The `priv` of an AKP key (RFC 9964 § 8.1.3), `undefined` for other key types and for a public key.
+   *
+   * For ML-DSA this is the 32 byte seed (RFC 9964 § 4), not the expanded private key of FIPS 204: a
+   * `Sign1Context` must derive the key pair from it, e.g. by importing it as the `priv` of an ML-DSA JWK.
+   */
+  public get priv() {
+    if (this.keyType === KeyType.Akp) {
+      return this.structure.get(CoseKeyParameter.X)
     }
     return undefined
   }
@@ -173,6 +210,15 @@ export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecod
       map.set(CoseKeyParameter.CurveOrK, options.k)
     }
 
+    if (options.pub !== undefined) {
+      map.set(CoseKeyParameter.CurveOrK, options.pub)
+    }
+
+    // For ML-DSA the seed, not the expanded private key (RFC 9964 § 4)
+    if (options.priv !== undefined) {
+      map.set(CoseKeyParameter.X, options.priv)
+    }
+
     // biome-ignore lint/complexity/noThisInStatic: this.fromDecodedStructure is intentional for subclass support
     return this.fromDecodedStructure(map)
   }
@@ -203,6 +249,13 @@ export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecod
   }
 
   public get publicKey() {
+    if (this.keyType === KeyType.Akp) {
+      if (!this.pub) {
+        throw new CosePubNotDefinedError()
+      }
+      return this.pub
+    }
+
     if (this.keyType !== KeyType.Ec && this.keyType !== KeyType.Okp) {
       throw new CoseInvalidKtyForRawError()
     }
@@ -235,6 +288,8 @@ export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecod
       y: this.y,
       d: this.d,
       k: this.k,
+      pub: this.pub,
+      priv: this.priv,
     }
 
     return Object.entries(options).reduce(

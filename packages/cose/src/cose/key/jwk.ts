@@ -21,6 +21,7 @@ const jwkCoseKeyMap = {
     OKP: KeyType.Okp,
     EC: KeyType.Ec,
     OCT: KeyType.Oct,
+    AKP: KeyType.Akp,
   },
   crv: {
     'P-256': Curve['P-256'],
@@ -35,6 +36,10 @@ const jwkCoseKeyMap = {
     // RFC 9864 § 2.2: JOSE and COSE use the same names for the fully-specified EdDSA algorithms.
     Ed25519: SignatureAlgorithm.Ed25519,
     Ed448: SignatureAlgorithm.Ed448,
+    // RFC 9964 § 8.1.1 and § 8.1.4
+    'ML-DSA-44': SignatureAlgorithm['ML-DSA-44'],
+    'ML-DSA-65': SignatureAlgorithm['ML-DSA-65'],
+    'ML-DSA-87': SignatureAlgorithm['ML-DSA-87'],
     ES256: SignatureAlgorithm.ES256,
     ES384: SignatureAlgorithm.ES384,
     ES512: SignatureAlgorithm.ES512,
@@ -96,6 +101,10 @@ export const jwkCoseOptionsMap: Record<string, keyof CoseKeyOptions> = {
   y: 'y',
   d: 'd',
   k: 'k',
+  pub: 'pub',
+  // RFC 9964 § 4: for ML-DSA the JWK `priv` is the 32 byte seed, not the expanded private key, in JOSE
+  // and COSE alike, so it is carried over as is
+  priv: 'priv',
 }
 
 export const coseOptionsJwkMap = swapMap(jwkCoseOptionsMap)
@@ -119,6 +128,8 @@ export const jwkToCoseKey = {
   y: (s?: unknown) => (s && typeof s === 'string' ? base64url.decode(s) : undefined),
   d: (s?: unknown) => (s && typeof s === 'string' ? base64url.decode(s) : undefined),
   k: (s?: unknown) => (s && typeof s === 'string' ? base64url.decode(s) : undefined),
+  pub: (s?: unknown) => (s && typeof s === 'string' ? base64url.decode(s) : undefined),
+  priv: (s?: unknown) => (s && typeof s === 'string' ? base64url.decode(s) : undefined),
 }
 
 export const coseKeyToJwkClaim = {
@@ -133,4 +144,6 @@ export const coseKeyToJwkClaim = {
   y: (y?: Uint8Array) => (y ? base64url.encode(y) : undefined),
   d: (d?: Uint8Array) => (d ? base64url.encode(d) : undefined),
   k: (k?: Uint8Array) => (k ? base64url.encode(k) : undefined),
+  pub: (pub?: Uint8Array) => (pub ? base64url.encode(pub) : undefined),
+  priv: (priv?: Uint8Array) => (priv ? base64url.encode(priv) : undefined),
 }
